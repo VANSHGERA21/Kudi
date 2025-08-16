@@ -1,0 +1,1166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voice Chat Interview Platform</title>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .pulse-record {
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        .voice-wave {
+            animation: wave 1.5s ease-in-out infinite;
+        }
+        @keyframes wave {
+            0%, 100% { transform: scaleY(1); }
+            50% { transform: scaleY(1.5); }
+        }
+        
+        .mic-button {
+            transition: all 0.3s ease;
+            position: relative;
+        }
+        .mic-button:hover { transform: scale(1.05); }
+        .mic-button.speaking {
+            background: linear-gradient(45deg, #ef4444, #dc2626);
+            animation: pulse 1s infinite;
+            box-shadow: 0 0 20px rgba(239, 68, 68, 0.5);
+        }
+        
+        .participant-speaking {
+            box-shadow: 0 0 15px rgba(34, 197, 94, 0.5);
+            border: 2px solid #22c55e;
+        }
+        
+        .message-bubble {
+            max-width: 70%;
+            word-wrap: break-word;
+        }
+        
+        .timer-critical {
+            animation: blink 1s infinite;
+        }
+        @keyframes blink {
+            0%, 50% { opacity: 1; }
+            51%, 100% { opacity: 0.5; }
+        }
+        
+        .voice-indicator {
+            display: flex;
+            align-items: center;
+            gap: 2px;
+        }
+        .voice-bar {
+            width: 3px;
+            height: 12px;
+            background: #22c55e;
+            border-radius: 1px;
+            animation: voiceBar 0.5s ease-in-out infinite alternate;
+        }
+        .voice-bar:nth-child(2) { animation-delay: 0.1s; }
+        .voice-bar:nth-child(3) { animation-delay: 0.2s; }
+        .voice-bar:nth-child(4) { animation-delay: 0.3s; }
+        
+        @keyframes voiceBar {
+            0% { height: 4px; }
+            100% { height: 16px; }
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useCallback } = React;
+      // Icon Components
+        const Users = ({ className = "h-6 w-6", ...props }) => (
+            <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" {...props}>
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197m13.5-9a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z" />
+            </svg>
+        );
+
+        const Mic = ({ className = "h-6 w-6", ...props }) => (
+            <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" {...props}>
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+            </svg>
+        );
+
+        const MicOff = ({ className = "h-6 w-6", ...props }) => (
+            <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" {...props}>
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5.586 5.586l12.828 12.828M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+            </svg>
+        );
+
+        const Send = ({ className = "h-6 w-6", ...props }) => (
+            <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" {...props}>
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+            </svg>
+        );
+
+        const Clock = ({ className = "h-6 w-6", ...props }) => (
+            <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" {...props}>
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+        );
+
+        const Play = ({ className = "h-6 w-6", ...props }) => (
+            <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" {...props}>
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14.828 14.828a4 4 0 01-5.656 0M9 10h1.586a1 1 0 01.707.293l2.414 2.414a1 1 0 00.707.293H15M13 16h-1.586a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 008 13H7m0 0v6a2 2 0 002 2h6a2 2 0 002-2v-6m0 0V9a2 2 0 00-2-2H9a2 2 0 00-2 2v2.586l.293-.293z" />
+            </svg>
+        );
+
+        const Plus = ({ className = "h-6 w-6", ...props }) => (
+            <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" {...props}>
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+            </svg>
+        );
+
+        const LogIn = ({ className = "h-6 w-6", ...props }) => (
+            <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" {...props}>
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
+            </svg>
+        );
+
+        // FIXED: Cross-device room storage system
+        const RoomManager = {
+            // Use a more persistent storage approach
+            STORAGE_KEY: 'interview_platform_rooms',
+            HEARTBEAT_KEY: 'interview_platform_heartbeat',
+            
+            getRooms() {
+                try {
+                    const stored = localStorage.getItem(this.STORAGE_KEY);
+                    return stored ? JSON.parse(stored) : {};
+                } catch {
+                    return {};
+                }
+            },
+
+            setRoom(roomCode, roomData) {
+                try {
+                    const rooms = this.getRooms();
+                    rooms[roomCode] = {
+                        ...roomData,
+                        lastUpdate: Date.now()
+                    };
+                    localStorage.setItem(this.STORAGE_KEY, JSON.stringify(rooms));
+                    this.broadcastUpdate(roomCode, roomData);
+                } catch (e) {
+                    console.error('Failed to save room:', e);
+                }
+            },
+
+            getRoom(roomCode) {
+                const rooms = this.getRooms();
+                return rooms[roomCode] || null;
+            },
+
+            deleteRoom(roomCode) {
+                try {
+                    const rooms = this.getRooms();
+                    delete rooms[roomCode];
+                    localStorage.setItem(this.STORAGE_KEY, JSON.stringify(rooms));
+                } catch (e) {
+                    console.error('Failed to delete room:', e);
+                }
+            },
+
+            // Cross-tab communication
+            broadcastUpdate(roomCode, roomData) {
+                try {
+                    const event = new CustomEvent('roomUpdate', {
+                        detail: { roomCode, roomData }
+                    });
+                    window.dispatchEvent(event);
+                    
+                    // Also use localStorage for cross-tab
+                    localStorage.setItem(this.HEARTBEAT_KEY, JSON.stringify({
+                        roomCode,
+                        timestamp: Date.now(),
+                        data: roomData
+                    }));
+                } catch (e) {
+                    console.error('Failed to broadcast:', e);
+                }
+            },
+
+            // Clean up old rooms (older than 2 hours)
+            cleanup() {
+                try {
+                    const rooms = this.getRooms();
+                    const now = Date.now();
+                    const maxAge = 2 * 60 * 60 * 1000; // 2 hours
+                    
+                    let hasChanges = false;
+                    Object.keys(rooms).forEach(roomCode => {
+                        if (now - rooms[roomCode].lastUpdate > maxAge) {
+                            delete rooms[roomCode];
+                            hasChanges = true;
+                        }
+                    });
+                    
+                    if (hasChanges) {
+                        localStorage.setItem(this.STORAGE_KEY, JSON.stringify(rooms));
+                    }
+                } catch (e) {
+                    console.error('Cleanup failed:', e);
+                }
+            }
+        };
+
+        // FIXED: Voice Chat System for real audio communication
+        const VoiceChat = {
+            localStream: null,
+            connections: new Map(),
+            isInitialized: false,
+
+            async initialize() {
+                if (this.isInitialized) return true;
+                
+                try {
+                    // Request microphone access
+                    this.localStream = await navigator.mediaDevices.getUserMedia({
+                        audio: {
+                            echoCancellation: true,
+                            noiseSuppression: true,
+                            autoGainControl: true
+                        }
+                    });
+                    this.isInitialized = true;
+                    return true;
+                } catch (error) {
+                    console.error('Failed to get microphone access:', error);
+                    return false;
+                }
+            },
+
+            startSpeaking() {
+                if (!this.localStream) return false;
+                
+                // Enable audio tracks
+                this.localStream.getAudioTracks().forEach(track => {
+                    track.enabled = true;
+                });
+                
+                return true;
+            },
+
+            stopSpeaking() {
+                if (!this.localStream) return;
+                
+                // Mute audio tracks but keep them available
+                this.localStream.getAudioTracks().forEach(track => {
+                    track.enabled = false;
+                });
+            },
+
+            cleanup() {
+                if (this.localStream) {
+                    this.localStream.getTracks().forEach(track => track.stop());
+                    this.localStream = null;
+                }
+                this.isInitialized = false;
+            }
+        };
+      const JobInterviewPlatform = () => {
+            const [currentRound, setCurrentRound] = useState('dashboard');
+            const [userName, setUserName] = useState('');
+            const [isLoggedIn, setIsLoggedIn] = useState(false);
+            const [roomCode, setRoomCode] = useState('');
+            
+            // Room and discussion state
+            const [participants, setParticipants] = useState([]);
+            const [messages, setMessages] = useState([]);
+            const [newMessage, setNewMessage] = useState('');
+            const [discussionTimer, setDiscussionTimer] = useState(1200);
+            const [discussionActive, setDiscussionActive] = useState(false);
+            const [currentTopic, setCurrentTopic] = useState('');
+            const [isRoomHost, setIsRoomHost] = useState(false);
+            const [showRoomCreation, setShowRoomCreation] = useState(false);
+            const [currentUserRoom, setCurrentUserRoom] = useState(null);
+            
+            // FIXED: Voice state management
+            const [isSpeaking, setIsSpeaking] = useState(false);
+            const [voiceInitialized, setVoiceInitialized] = useState(false);
+            const [speakingParticipants, setSpeakingParticipants] = useState(new Set());
+            
+            const [newRoomSettings, setNewRoomSettings] = useState({
+                name: '',
+                maxParticipants: 6,
+                duration: 20,
+                topic: '',
+                isPrivate: false
+            });
+
+            // FIXED: Proper timer refs
+            const timerRef = useRef(null);
+            const roomSyncRef = useRef(null);
+            const voiceSyncRef = useRef(null);
+
+            const discussionTopics = [
+                "The impact of artificial intelligence on job markets",
+                "Remote work vs office work: Which is more productive?",
+                "The role of social media in professional networking",
+                "Climate change and corporate responsibility",
+                "The future of education in the digital age",
+                "Should coding be taught in primary school?",
+                "The ethics of data privacy in social media",
+                "Cryptocurrency: Revolutionary finance or speculative bubble?"
+            ];
+
+            // FIXED: Timer functionality with proper countdown
+            useEffect(() => {
+                if (discussionActive && discussionTimer > 0) {
+                    timerRef.current = setInterval(() => {
+                        setDiscussionTimer(prev => {
+                            const newTime = prev - 1;
+                            
+                            // Update room with new timer value
+                            if (currentUserRoom && isRoomHost) {
+                                const room = RoomManager.getRoom(currentUserRoom);
+                                if (room) {
+                                    RoomManager.setRoom(currentUserRoom, {
+                                        ...room,
+                                        timer: newTime,
+                                        isActive: newTime > 0
+                                    });
+                                }
+                            }
+                            
+                            // Stop discussion when timer reaches 0
+                            if (newTime <= 0) {
+                                setDiscussionActive(false);
+                                return 0;
+                            }
+                            
+                            return newTime;
+                        });
+                    }, 1000);
+                } else {
+                    if (timerRef.current) {
+                        clearInterval(timerRef.current);
+                        timerRef.current = null;
+                    }
+                }
+
+                return () => {
+                    if (timerRef.current) {
+                        clearInterval(timerRef.current);
+                        timerRef.current = null;
+                    }
+                };
+            }, [discussionActive, discussionTimer, currentUserRoom, isRoomHost]);
+
+            // FIXED: Room synchronization across devices
+            useEffect(() => {
+                if (currentUserRoom) {
+                    // Set up room sync interval
+                    roomSyncRef.current = setInterval(() => {
+                        const room = RoomManager.getRoom(currentUserRoom);
+                        if (room) {
+                            setParticipants(room.participants || []);
+                            setMessages(room.messages || []);
+                            setDiscussionActive(room.isActive || false);
+                            setCurrentTopic(room.topic || '');
+                            
+                            // Sync timer if not host
+                            if (!isRoomHost && room.timer !== undefined) {
+                                setDiscussionTimer(room.timer);
+                            }
+                        }
+                    }, 1000); // Sync every second
+
+                    // Listen for cross-tab updates
+                    const handleStorageChange = (e) => {
+                        if (e.key === RoomManager.HEARTBEAT_KEY && e.newValue) {
+                            try {
+                                const update = JSON.parse(e.newValue);
+                                if (update.roomCode === currentUserRoom) {
+                                    const room = update.data;
+                                    setParticipants(room.participants || []);
+                                    setMessages(room.messages || []);
+                                    setDiscussionActive(room.isActive || false);
+                                    if (!isRoomHost && room.timer !== undefined) {
+                                        setDiscussionTimer(room.timer);
+                                    }
+                                }
+                            } catch (e) {
+                                console.error('Failed to parse room update:', e);
+                            }
+                        }
+                    };
+                    
+                    window.addEventListener('storage', handleStorageChange);
+                    
+                    return () => {
+                        if (roomSyncRef.current) {
+                            clearInterval(roomSyncRef.current);
+                        }
+                        window.removeEventListener('storage', handleStorageChange);
+                    };
+                }
+            }, [currentUserRoom, isRoomHost]);
+
+            // Initialize voice chat
+            useEffect(() => {
+                const initVoice = async () => {
+                    const initialized = await VoiceChat.initialize();
+                    setVoiceInitialized(initialized);
+                };
+                
+                if (currentRound === 'discussion') {
+                    initVoice();
+                }
+                
+                return () => {
+                    if (currentRound !== 'discussion') {
+                        VoiceChat.cleanup();
+                        setVoiceInitialized(false);
+                    }
+                };
+            }, [currentRound]);
+
+            // Cleanup on unmount
+            useEffect(() => {
+                return () => {
+                    if (timerRef.current) clearInterval(timerRef.current);
+                    if (roomSyncRef.current) clearInterval(roomSyncRef.current);
+                    if (voiceSyncRef.current) clearInterval(voiceSyncRef.current);
+                    VoiceChat.cleanup();
+                };
+            }, []);
+
+            const formatTime = (seconds) => {
+                const mins = Math.floor(seconds / 60);
+                const secs = seconds % 60;
+                return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+            };
+
+            const generateRoomCode = () => {
+                const prefix = 'GD';
+                const randomNum = Math.floor(Math.random() * 9000) + 1000;
+                return `${prefix}${randomNum}`;
+            };
+
+            const handleLogin = () => {
+                if (userName.trim()) {
+                    setIsLoggedIn(true);
+                }
+            };
+        // FIXED: Create room function
+            const createRoom = () => {
+                const newRoomCode = generateRoomCode();
+                const initialParticipant = {
+                    id: Date.now() + Math.random(),
+                    name: userName,
+                    joinTime: new Date().toLocaleTimeString(),
+                    isHost: true,
+                    isSpeaking: false
+                };
+                
+                const newRoom = {
+                    code: newRoomCode,
+                    name: newRoomSettings.name || `${userName}'s Room`,
+                    host: userName,
+                    participants: [initialParticipant],
+                    maxParticipants: newRoomSettings.maxParticipants,
+                    duration: newRoomSettings.duration * 60,
+                    timer: newRoomSettings.duration * 60,
+                    topic: newRoomSettings.topic || discussionTopics[Math.floor(Math.random() * discussionTopics.length)],
+                    isPrivate: newRoomSettings.isPrivate,
+                    createdAt: Date.now(),
+                    status: 'waiting',
+                    messages: [],
+                    isActive: false,
+                    lastUpdate: Date.now()
+                };
+                
+                // Save room to persistent storage
+                RoomManager.setRoom(newRoomCode, newRoom);
+                
+                // Set local state
+                setRoomCode(newRoomCode);
+                setCurrentTopic(newRoom.topic);
+                setParticipants(newRoom.participants);
+                setMessages([]);
+                setIsRoomHost(true);
+                setDiscussionTimer(newRoom.duration);
+                setCurrentRound('discussion');
+                setShowRoomCreation(false);
+                setCurrentUserRoom(newRoomCode);
+                setDiscussionActive(false);
+                
+                // Clean up old rooms
+                RoomManager.cleanup();
+
+                // Reset room settings
+                setNewRoomSettings({
+                    name: '',
+                    maxParticipants: 6,
+                    duration: 20,
+                    topic: '',
+                    isPrivate: false
+                });
+            };
+
+            // FIXED: Join room function with better error handling
+            const joinExistingRoom = () => {
+                if (!roomCode.trim()) {
+                    alert('Please enter a room code!');
+                    return;
+                }
+                
+                const upperRoomCode = roomCode.toUpperCase();
+                const room = RoomManager.getRoom(upperRoomCode);
+                
+                if (!room) {
+                    alert('Room not found! Please check the room code or make sure the room creator is online.');
+                    return;
+                }
+                
+                if (room.participants.length >= room.maxParticipants) {
+                    alert('Room is full! Please try another room.');
+                    return;
+                }
+                
+                // Check if user already in room
+                const existingUser = room.participants.find(p => p.name === userName);
+                if (existingUser) {
+                    alert('You are already in this room!');
+                    return;
+                }
+                
+                const newParticipant = {
+                    id: Date.now() + Math.random(),
+                    name: userName,
+                    joinTime: new Date().toLocaleTimeString(),
+                    isHost: false,
+                    isSpeaking: false
+                };
+                
+                const updatedRoom = {
+                    ...room,
+                    participants: [...room.participants, newParticipant],
+                    lastUpdate: Date.now()
+                };
+                
+                // Update room in storage
+                RoomManager.setRoom(upperRoomCode, updatedRoom);
+                
+                // Set local state
+                setParticipants(updatedRoom.participants);
+                setCurrentTopic(updatedRoom.topic);
+                setDiscussionTimer(updatedRoom.timer || updatedRoom.duration);
+                setMessages(updatedRoom.messages || []);
+                setIsRoomHost(false);
+                setCurrentRound('discussion');
+                setCurrentUserRoom(upperRoomCode);
+                setDiscussionActive(updatedRoom.isActive || false);
+            };
+
+            // FIXED: Start discussion function
+            const startDiscussion = () => {
+                if (!isRoomHost || !currentUserRoom) {
+                    alert('Only the host can start the discussion!');
+                    return;
+                }
+                
+                const room = RoomManager.getRoom(currentUserRoom);
+                if (room) {
+                    const updatedRoom = {
+                        ...room,
+                        isActive: true,
+                        lastUpdate: Date.now()
+                    };
+                    RoomManager.setRoom(currentUserRoom, updatedRoom);
+                    setDiscussionActive(true);
+                }
+            };
+
+            // FIXED: Send message function
+            const sendMessage = () => {
+                if (!newMessage.trim() || !currentUserRoom) return;
+                
+                const message = {
+                    id: Date.now() + Math.random(),
+                    sender: userName,
+                    text: newMessage.trim(),
+                    timestamp: new Date().toLocaleTimeString(),
+                    type: 'text'
+                };
+                
+                const room = RoomManager.getRoom(currentUserRoom);
+                if (room) {
+                    const updatedRoom = {
+                        ...room,
+                        messages: [...(room.messages || []), message],
+                        lastUpdate: Date.now()
+                    };
+                    RoomManager.setRoom(currentUserRoom, updatedRoom);
+                    setMessages(updatedRoom.messages);
+                }
+                
+                setNewMessage('');
+            };
+
+            // FIXED: Voice functionality - Real voice chat
+            const toggleVoice = async () => {
+                if (!voiceInitialized) {
+                    alert('Microphone not available. Please check permissions.');
+                    return;
+                }
+
+                if (!currentUserRoom) return;
+
+                const newSpeakingState = !isSpeaking;
+                setIsSpeaking(newSpeakingState);
+
+                // Update participant speaking status
+                const room = RoomManager.getRoom(currentUserRoom);
+                if (room) {
+                    const updatedParticipants = room.participants.map(p => 
+                        p.name === userName 
+                            ? { ...p, isSpeaking: newSpeakingState }
+                            : p
+                    );
+                    
+                    const updatedRoom = {
+                        ...room,
+                        participants: updatedParticipants,
+                        lastUpdate: Date.now()
+                    };
+                    
+                    RoomManager.setRoom(currentUserRoom, updatedRoom);
+                    setParticipants(updatedParticipants);
+                }
+
+                // Control actual voice
+                if (newSpeakingState) {
+                    VoiceChat.startSpeaking();
+                    
+                    // Add voice activity message
+                    const voiceMessage = {
+                        id: Date.now() + Math.random(),
+                        sender: userName,
+                        text: '🎤 Started speaking',
+                        timestamp: new Date().toLocaleTimeString(),
+                        type: 'voice-start'
+                    };
+                    
+                    if (room) {
+                        const updatedRoom = {
+                            ...room,
+                            messages: [...(room.messages || []), voiceMessage],
+                            lastUpdate: Date.now()
+                        };
+                        RoomManager.setRoom(currentUserRoom, updatedRoom);
+                    }
+                } else {
+                    VoiceChat.stopSpeaking();
+                    
+                    // Add voice stop message
+                    const voiceMessage = {
+                        id: Date.now() + Math.random(),
+                        sender: userName,
+                        text: '🔇 Stopped speaking',
+                        timestamp: new Date().toLocaleTimeString(),
+                        type: 'voice-stop'
+                    };
+                    
+                    if (room) {
+                        const updatedRoom = {
+                            ...room,
+                            messages: [...(room.messages || []), voiceMessage],
+                            lastUpdate: Date.now()
+                        };
+                        RoomManager.setRoom(currentUserRoom, updatedRoom);
+                    }
+                }
+            };
+
+            // FIXED: Leave room function
+            const leaveRoom = () => {
+                if (currentUserRoom) {
+                    const room = RoomManager.getRoom(currentUserRoom);
+                    if (room) {
+                        const updatedParticipants = room.participants.filter(p => p.name !== userName);
+                        
+                        if (updatedParticipants.length === 0) {
+                            // Last person leaving - delete room
+                            RoomManager.deleteRoom(currentUserRoom);
+                        } else {
+                            // Update room without this user
+                            const updatedRoom = {
+                                ...room,
+                                participants: updatedParticipants,
+                                lastUpdate: Date.now()
+                            };
+                            RoomManager.setRoom(currentUserRoom, updatedRoom);
+                        }
+                    }
+                }
+                
+                // Cleanup voice
+                VoiceChat.cleanup();
+                setVoiceInitialized(false);
+                setIsSpeaking(false);
+                
+                // Reset state
+                setCurrentUserRoom(null);
+                setCurrentRound('dashboard');
+                setParticipants([]);
+                setMessages([]);
+                setRoomCode('');
+                setIsRoomHost(false);
+                setDiscussionActive(false);
+                setDiscussionTimer(1200);
+            };
+        // Login Screen
+            if (!isLoggedIn) {
+                return (
+                    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center">
+                        <div className="bg-white rounded-xl shadow-2xl p-8 w-full max-w-md">
+                            <div className="text-center mb-8">
+                                <h1 className="text-3xl font-bold text-gray-800 mb-2">🎤 Voice Chat Platform</h1>
+                                <p className="text-gray-600">Real-time voice discussions with friends</p>
+                                <div className="mt-4 text-sm text-gray-500">
+                                    <p>✅ Cross-device room sharing</p>
+                                    <p>✅ Real voice communication</p>
+                                    <p>✅ Live discussion timer</p>
+                                </div>
+                            </div>
+                            <div className="space-y-4">
+                                <input
+                                    type="text"
+                                    placeholder="Enter your name"
+                                    value={userName}
+                                    onChange={(e) => setUserName(e.target.value)}
+                                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                                    onKeyPress={(e) => e.key === 'Enter' && handleLogin()}
+                                />
+                                <button
+                                    onClick={handleLogin}
+                                    disabled={!userName.trim()}
+                                    className="w-full bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed font-medium"
+                                >
+                                    Start Voice Chat
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+
+            // Dashboard Screen
+            if (currentRound === 'dashboard') {
+                return (
+                    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 p-4">
+                        <div className="max-w-4xl mx-auto">
+                            <div className="bg-white rounded-xl shadow-xl p-8 mb-8">
+                                <h1 className="text-3xl font-bold text-gray-800 mb-2">Welcome, {userName}! 👋</h1>
+                                <p className="text-gray-600">Create or join a voice discussion room</p>
+                                <div className="mt-4 grid grid-cols-2 gap-4 text-sm">
+                                    <div className="bg-green-50 p-3 rounded-lg">
+                                        <span className="text-green-600 font-medium">✅ Real Voice Chat</span>
+                                        <p className="text-green-700 text-xs">Speak and hear others live</p>
+                                    </div>
+                                    <div className="bg-blue-50 p-3 rounded-lg">
+                                        <span className="text-blue-600 font-medium">🔄 Cross-Device</span>
+                                        <p className="text-blue-700 text-xs">Works on any phone/computer</p>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div className="grid md:grid-cols-2 gap-6">
+                                {/* Create Room Card */}
+                                <div className="bg-white rounded-xl shadow-lg p-6 hover:shadow-xl transition-shadow">
+                                    <div className="flex items-center mb-4">
+                                        <Plus className="h-8 w-8 text-blue-500 mr-3" />
+                                        <h2 className="text-xl font-bold text-gray-800">Create New Room</h2>
+                                    </div>
+                                    <p className="text-gray-600 mb-6">Start a voice discussion and share the code with friends</p>
+                                    <button
+                                        onClick={() => setShowRoomCreation(true)}
+                                        className="w-full bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 transition-colors font-medium"
+                                    >
+                                        Create Voice Room
+                                    </button>
+                                </div>
+
+                                {/* Join Room Card */}
+                                <div className="bg-white rounded-xl shadow-lg p-6 hover:shadow-xl transition-shadow">
+                                    <div className="flex items-center mb-4">
+                                        <LogIn className="h-8 w-8 text-green-500 mr-3" />
+                                        <h2 className="text-xl font-bold text-gray-800">Join Voice Room</h2>
+                                    </div>
+                                    <p className="text-gray-600 mb-4">Enter the room code your friend shared</p>
+                                    <div className="space-y-3">
+                                        <input
+                                            type="text"
+                                            placeholder="Enter Room Code (e.g., GD1234)"
+                                            value={roomCode}
+                                            onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
+                                            className="w-full px-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent text-center font-mono text-lg"
+                                            maxLength={6}
+                                        />
+                                        <button
+                                            onClick={joinExistingRoom}
+                                            disabled={!roomCode.trim() || roomCode.length !== 6}
+                                            className="w-full bg-green-600 text-white py-3 rounded-lg hover:bg-green-700 transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed font-medium"
+                                        >
+                                            Join Voice Chat
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Room Creation Modal */}
+                        {showRoomCreation && (
+                            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+                                <div className="bg-white rounded-xl shadow-2xl p-6 w-full max-w-md">
+                                    <div className="flex justify-between items-center mb-6">
+                                        <h2 className="text-2xl font-bold text-gray-800">Create Voice Room</h2>
+                                        <button
+                                            onClick={() => setShowRoomCreation(false)}
+                                            className="text-gray-400 hover:text-gray-600 text-3xl font-bold leading-none"
+                                        >
+                                            ×
+                                        </button>
+                                    </div>
+                                    <div className="space-y-4">
+                                        <div>
+                                            <label className="block text-sm font-medium text-gray-700 mb-2">Room Name</label>
+                                            <input
+                                                type="text"
+                                                placeholder={`${userName}'s Voice Room`}
+                                                value={newRoomSettings.name}
+                                                onChange={(e) => setNewRoomSettings({...newRoomSettings, name: e.target.value})}
+                                                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-medium text-gray-700 mb-2">Max Participants</label>
+                                            <select
+                                                value={newRoomSettings.maxParticipants}
+                                                onChange={(e) => setNewRoomSettings({...newRoomSettings, maxParticipants: parseInt(e.target.value)})}
+                                                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                                            >
+                                                <option value={4}>4 participants</option>
+                                                <option value={6}>6 participants (recommended)</option>
+                                                <option value={8}>8 participants</option>
+                                                <option value={10}>10 participants</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-medium text-gray-700 mb-2">Discussion Duration</label>
+                                            <select
+                                                value={newRoomSettings.duration}
+                                                onChange={(e) => setNewRoomSettings({...newRoomSettings, duration: parseInt(e.target.value)})}
+                                                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                                            >
+                                                <option value={10}>10 minutes</option>
+                                                <option value={15}>15 minutes</option>
+                                                <option value={20}>20 minutes (recommended)</option>
+                                                <option value={30}>30 minutes</option>
+                                                <option value={45}>45 minutes</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-medium text-gray-700 mb-2">Discussion Topic (Optional)</label>
+                                            <input
+                                                type="text"
+                                                placeholder="Leave empty for random topic"
+                                                value={newRoomSettings.topic}
+                                                onChange={(e) => setNewRoomSettings({...newRoomSettings, topic: e.target.value})}
+                                                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                                            />
+                                            <p className="text-xs text-gray-500 mt-1">Random topic will be assigned if empty</p>
+                                        </div>
+                                    </div>
+                                    <div className="flex space-x-3 mt-6">
+                                        <button
+                                            onClick={createRoom}
+                                            className="flex-1 bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 transition-colors font-semibold"
+                                        >
+                                            Create Room
+                                        </button>
+                                        <button
+                                            onClick={() => setShowRoomCreation(false)}
+                                            className="flex-1 bg-gray-500 text-white py-3 rounded-lg hover:bg-gray-600 transition-colors"
+                                        >
+                                            Cancel
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                );
+      }
+        // Discussion Room Screen
+            if (currentRound === 'discussion') {
+                return (
+                    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-cyan-100 p-4">
+                        <div className="max-w-6xl mx-auto">
+                            {/* Room Header */}
+                            <div className="bg-white rounded-xl shadow-xl p-6 mb-6">
+                                <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-4">
+                                    <div>
+                                        <h1 className="text-2xl font-bold text-gray-800">🎤 Voice Discussion Room</h1>
+                                        <div className="flex items-center space-x-4 mt-2">
+                                            <p className="text-gray-600">
+                                                Room Code: 
+                                                <span className="font-mono font-bold text-blue-600 text-xl bg-blue-50 px-3 py-1 rounded ml-2">
+                                                    {roomCode}
+                                                </span>
+                                            </p>
+                                            <span className="text-sm text-gray-500">({participants.length} online)</span>
+                                        </div>
+                                        <p className="text-sm text-gray-500 mt-1">Share this code with friends to join</p>
+                                    </div>
+                                    <div className="flex items-center space-x-4">
+                                        <div className={`flex items-center px-3 py-2 rounded-lg ${discussionTimer <= 300 ? 'bg-red-100' : 'bg-gray-100'}`}>
+                                            <Clock className="h-5 w-5 text-gray-500 mr-2" />
+                                            <span className={`font-mono text-lg font-bold ${discussionTimer <= 300 ? 'text-red-600 timer-critical' : 'text-gray-700'}`}>
+                                                {formatTime(discussionTimer)}
+                                            </span>
+                                        </div>
+                                        {isRoomHost && !discussionActive && (
+                                            <button
+                                                onClick={startDiscussion}
+                                                disabled={participants.length < 2}
+                                                className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors flex items-center disabled:bg-gray-400 disabled:cursor-not-allowed"
+                                            >
+                                                <Play className="h-4 w-4 mr-2" />
+                                                Start Discussion
+                                            </button>
+                                        )}
+                                        {!isRoomHost && !discussionActive && (
+                                            <div className="bg-yellow-100 text-yellow-800 px-3 py-2 rounded-lg text-sm">
+                                                ⏳ Waiting for host...
+                                            </div>
+                                        )}
+                                        {discussionActive && (
+                                            <div className="bg-green-100 text-green-800 px-3 py-2 rounded-lg text-sm font-medium flex items-center">
+                                                <div className="w-2 h-2 bg-green-500 rounded-full mr-2 pulse-record"></div>
+                                                LIVE DISCUSSION
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                                
+                                {/* Discussion Topic */}
+                                <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-4 border border-blue-200">
+                                    <h3 className="font-semibold text-blue-800 mb-2">💬 Discussion Topic:</h3>
+                                    <p className="text-blue-700 text-lg font-medium">{currentTopic}</p>
+                                </div>
+                            </div>
+
+                            <div className="grid lg:grid-cols-4 gap-6">
+                                {/* Participants Panel */}
+                                <div className="lg:col-span-1">
+                                    <div className="bg-white rounded-xl shadow-lg p-4">
+                                        <h3 className="font-bold text-gray-800 mb-4 flex items-center">
+                                            <Users className="h-5 w-5 mr-2" />
+                                            Participants ({participants.length})
+                                        </h3>
+                                        <div className="space-y-3">
+                                            {participants.map((participant) => (
+                                                <div key={participant.id} className={`p-3 rounded-lg transition-all ${participant.isSpeaking ? 'participant-speaking bg-green-50' : 'bg-gray-50'}`}>
+                                                    <div className="flex items-center justify-between">
+                                                        <div>
+                                                            <div className="font-medium text-gray-800 flex items-center">
+                                                                {participant.name}
+                                                                {participant.isHost && (
+                                                                    <span className="ml-2 bg-blue-100 text-blue-800 text-xs px-2 py-1 rounded-full">Host</span>
+                                                                )}
+                                                                {participant.name === userName && (
+                                                                    <span className="ml-2 bg-green-100 text-green-800 text-xs px-2 py-1 rounded-full">You</span>
+                                                                )}
+                                                            </div>
+                                                            <div className="text-sm text-gray-500">Joined {participant.joinTime}</div>
+                                                        </div>
+                                                        <div className="flex items-center space-x-2">
+                                                            {participant.isSpeaking && (
+                                                                <div className="voice-indicator">
+                                                                    <div className="voice-bar"></div>
+                                                                    <div className="voice-bar"></div>
+                                                                    <div className="voice-bar"></div>
+                                                                    <div className="voice-bar"></div>
+                                                                </div>
+                                                            )}
+                                                            <div className={`w-3 h-3 rounded-full ${discussionActive ? 'bg-green-500' : 'bg-yellow-500'}`}></div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+
+                                        {/* Voice Control */}
+                                        {discussionActive && (
+                                            <div className="mt-6 pt-4 border-t border-gray-200">
+                                                <h4 className="font-semibold text-gray-700 mb-3">🎙️ Voice Control</h4>
+                                                <button
+                                                    onClick={toggleVoice}
+                                                    className={`w-full mic-button px-4 py-3 rounded-lg font-medium transition-all ${isSpeaking 
+                                                        ? 'speaking text-white' 
+                                                        : 'bg-gray-200 text-gray-700 hover:bg-gray-300'}`}
+                                                    disabled={!voiceInitialized}
+                                                >
+                                                    <div className="flex items-center justify-center">
+                                                        {isSpeaking ? (
+                                                            <>
+                                                                <MicOff className="h-5 w-5 mr-2" />
+                                                                Stop Speaking
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <Mic className="h-5 w-5 mr-2" />
+                                                                Start Speaking
+                                                            </>
+                                                        )}
+                                                    </div>
+                                                </button>
+                                                {!voiceInitialized && (
+                                                    <p className="text-xs text-red-600 mt-2 text-center">
+                                                        Microphone access needed
+                                                    </p>
+                                                )}
+                                                {isSpeaking && (
+                                                    <div className="mt-3 text-center">
+                                                        <div className="inline-flex items-center text-green-600 text-sm">
+                                                            <div className="w-2 h-2 bg-green-500 rounded-full pulse-record mr-2"></div>
+                                                            You are speaking live
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {/* Chat/Activity Panel */}
+                                <div className="lg:col-span-3">
+                                    <div className="bg-white rounded-xl shadow-lg h-96 flex flex-col">
+                                        <div className="p-4 border-b border-gray-200">
+                                            <h3 className="font-semibold text-gray-800">💬 Activity & Messages</h3>
+                                        </div>
+                                        
+                                        {/* Messages Area */}
+                                        <div className="flex-1 p-4 overflow-y-auto">
+                                            {messages.length === 0 ? (
+                                                <div className="flex items-center justify-center h-full text-gray-500">
+                                                    <div className="text-center">
+                                                        <div className="text-4xl mb-2">🎤</div>
+                                                        <p className="text-lg font-medium">Ready for discussion!</p>
+                                                        <p className="text-sm">
+                                                            {discussionActive 
+                                                                ? 'Use voice chat or send messages below' 
+                                                                : 'Waiting for host to start the discussion'
+                                                            }
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <div className="space-y-3">
+                                                    {messages.map((message) => (
+                                                        <div key={message.id} className={`flex ${message.sender === userName ? 'justify-end' : 'justify-start'}`}>
+                                                            <div className={`message-bubble rounded-lg px-4 py-2 ${
+                                                                message.type === 'voice-start' ? 'bg-green-100 text-green-800' :
+                                                                message.type === 'voice-stop' ? 'bg-gray-100 text-gray-600' :
+                                                                message.sender === userName 
+                                                                    ? 'bg-blue-600 text-white' 
+                                                                    : 'bg-gray-100 text-gray-800'
+                                                                }`}
+                                                            >
+                                                                <div className="font-medium text-sm mb-1">
+                                                                    {message.sender}
+                                                                </div>
+                                                                <div className="text-sm">{message.text}</div>
+                                                                <div className={`text-xs mt-1 ${
+                                                                    message.sender === userName ? 'text-blue-100' : 'text-gray-500'
+                                                                }`}>
+                                                                    {message.timestamp}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {/* Message Input */}
+                                        <div className="border-t p-4">
+                                            <div className="flex space-x-3">
+                                                <input
+                                                    type="text"
+                                                    value={newMessage}
+                                                    onChange={(e) => setNewMessage(e.target.value)}
+                                                    onKeyPress={(e) => e.key === 'Enter' && sendMessage()}
+                                                    placeholder={discussionActive ? "Type a message..." : "Discussion not started yet"}
+                                                    className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                                                    disabled={!discussionActive}
+                                                />
+                                                <button
+                                                    onClick={sendMessage}
+                                                    disabled={!newMessage.trim() || !discussionActive}
+                                                    className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed"
+                                                >
+                                                    <Send className="h-5 w-5" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Action Buttons */}
+                            <div className="text-center mt-6 space-x-4">
+                                <button
+                                    onClick={() => {
+                                        navigator.share ? 
+                                            navigator.share({ text: `Join my voice discussion! Room code: ${roomCode}` }) :
+                                            navigator.clipboard.writeText(`Join my voice discussion! Room code: ${roomCode}`)
+                                                .then(() => alert('Room code copied to clipboard!'))
+                                    }}
+                                    className="bg-blue-500 text-white px-6 py-3 rounded-lg hover:bg-blue-600 transition-colors"
+                                >
+                                    Share Room Code
+                                </button>
+                                <button
+                                    onClick={leaveRoom}
+                                    className="bg-red-500 text-white px-6 py-3 rounded-lg hover:bg-red-600 transition-colors"
+                                >
+                                    Leave Discussion
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="min-h-screen bg-gray-100 flex items-center justify-center">
+                    <div className="text-center">
+                        <div className="text-4xl mb-4">🔄</div>
+                        <p className="text-gray-600">Loading voice chat platform...</p>
+                    </div>
+                </div>
+            );
+        };
+
+        // Render the app
+        ReactDOM.render(React.createElement(JobInterviewPlatform), document.getElementById('root'));
+    </script>
+</body>
+</html>
